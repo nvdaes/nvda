@@ -25,9 +25,10 @@ from comInterfaces.IAccessible2Lib import (
 	IA2TextSelection,
 	IAccessibleText,
 )
-from comtypes import COMError
+from comtypes import COMError  # pyright: ignore[reportPrivateImportUsage]
 from comtypes.hresult import E_INVALIDARG
 import aria
+from dpubRoles import dpubRoles
 import config
 from NVDAObjects.IAccessible import normalizeIA2TextFormatField, IA2TextTextInfo
 import documentBase
@@ -164,8 +165,6 @@ class Gecko_ia2_TextInfo(VirtualBufferTextInfo):
 		elif sorted == "other":
 			states.add(controlTypes.State.SORTED)
 		roleText = attrs.get("IAccessible2::attribute_roledescription")
-		if roleText:
-			attrs["roleText"] = roleText
 		roleTextBraille = attrs.get("IAccessible2::attribute_brailleroledescription")
 		if roleTextBraille:
 			attrs["roleTextBraille"] = roleTextBraille
@@ -181,6 +180,19 @@ class Gecko_ia2_TextInfo(VirtualBufferTextInfo):
 				states.add(linkType)
 		level = attrs.get("IAccessible2::attribute_level", "")
 		xmlRoles = attrs.get("IAccessible2::attribute_xml-roles", "").split(" ")
+		dpubRole = next((dpubRoles.get(xmlRole) for xmlRole in xmlRoles if xmlRole in dpubRoles), None)
+		if dpubRole:
+			dpubRoleLevel = config.conf["documentFormatting"]["reportDpubRoles"]
+			if dpubRoleLevel >= dpubRole.priority:
+				roleText = f"{dpubRole.output} {roleText}" if roleText else dpubRole.output
+				roleTextBraille = (
+					f"{dpubRole.output} {roleTextBraille}" if roleTextBraille else dpubRole.output
+				)
+
+		if roleText:
+			attrs["roleText"] = roleText
+		if roleTextBraille:
+			attrs["roleTextBraille"] = roleTextBraille
 		landmark = next((xr for xr in xmlRoles if xr in aria.landmarkRoles), None)
 		if landmark and role != controlTypes.Role.LANDMARK and landmark != xmlRoles[0]:
 			# Ignore the landmark role
@@ -607,7 +619,7 @@ class Gecko_ia2(VirtualBuffer):
 			if cell.IA2Attributes.get("hidden"):
 				raise LookupError("Found hidden cell")
 			return self.makeTextInfo(cell)
-		except (COMError, RuntimeError):
+		except COMError, RuntimeError:
 			raise LookupError
 
 	def _getNearestTableCell(
@@ -632,7 +644,7 @@ class Gecko_ia2(VirtualBuffer):
 			return initialPos
 		return self._initialScrollObj
 
-	def _getStartSelection(self, ia2Sel: "_Ia2Selection", selFields: TextInfo.TextWithFieldsT):
+	def _getStartSelection(self, ia2Sel: _Ia2Selection, selFields: TextInfo.TextWithFieldsT):
 		"""Get the start of the selection.
 
 		:param ia2Sel: Selection object to update.
@@ -674,7 +686,7 @@ class Gecko_ia2(VirtualBuffer):
 		ia2Sel.startObj = ia2Sel.startObj.QueryInterface(IAccessibleText)
 		log.debug(f"ia2 start obj: {ia2Sel.startObj}")
 
-	def _getEndSelection(self, ia2Sel: "_Ia2Selection", selFields: TextInfo.TextWithFieldsT):
+	def _getEndSelection(self, ia2Sel: _Ia2Selection, selFields: TextInfo.TextWithFieldsT):
 		"""Get the end of the selection.
 
 		:param ia2Sel: Selection object to update.
@@ -730,7 +742,7 @@ class Gecko_ia2(VirtualBuffer):
 		try:
 			self.clearAppSelection()
 			self.updateAppSelection()
-		except (NotImplementedError, COMError):
+		except NotImplementedError, COMError:
 			log.debugWarning(
 				"Native selection unsupported in this document, not enabling native selection mode",
 				exc_info=True,

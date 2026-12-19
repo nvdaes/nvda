@@ -6,7 +6,7 @@
 # Łukasz Golonka, Aaron Cannon, Adriani90, André-Abush Clause, Dawid Pieper,
 # Takuya Nishimoto, jakubl7545, Tony Malykh, Rob Meredith,
 # Burman's Computer and Education Ltd, hwf1324, Cary-rowen, Christopher Proß, Tianze
-# Neil Soiffer, Ryan McCleary, Wang Chong, Kefas Lungu, Andrew Johnson, Carter Temm.
+# Neil Soiffer, Ryan McCleary, Wang Chong, Kefas Lungu, Andrew Johnson, Carter Temm, DAISY Consortium, Noelia Ruiz Martínez.
 # This file may be used under the terms of the GNU General Public License, version 2 or later, as modified by the NVDA license.
 # For full terms and any additional permissions, see the NVDA license file: https://github.com/nvaccess/nvda/blob/master/copying.txt
 
@@ -23,6 +23,7 @@ from typing import (
 	Any,
 	TYPE_CHECKING,
 	cast,
+	ClassVar,
 )
 
 import audio
@@ -81,6 +82,7 @@ from config.configFlags import (
 	TypingEcho,
 	LoggingLevel,
 	BrailleMode,
+	DpubRolesLevel,
 )
 from logHandler import log
 from synthDriverHandler import SynthDriver, changeVoice, getSynth, getSynthList, setSynth
@@ -144,9 +146,9 @@ class SettingsDialog(
 		pass
 
 	class MultiInstanceErrorWithDialog(MultiInstanceError):
-		dialog: "SettingsDialog"
+		dialog: SettingsDialog
 
-		def __init__(self, dialog: "SettingsDialog", *args: object) -> None:
+		def __init__(self, dialog: SettingsDialog, *args: object) -> None:
 			self.dialog = dialog
 			super().__init__(*args)
 
@@ -155,7 +157,7 @@ class SettingsDialog(
 		DESTROYED = 1
 
 	# holds instances of SettingsDialogs as keys, and state as the value
-	_instances = weakref.WeakKeyDictionary()
+	_instances: ClassVar = weakref.WeakKeyDictionary()
 	title = ""
 	helpId = "NVDASettings"
 	shouldSuspendConfigProfileTriggers = True
@@ -1080,7 +1082,7 @@ class GeneralSettingsPanel(SettingsPanel):
 		if self.startAfterLogonCheckBox.IsEnabled() and self._hasStartAfterLogonChanged:
 			try:
 				config.setStartAfterLogon(self.startAfterLogonCheckBox.GetValue())
-			except (OSError, TypeError):
+			except OSError, TypeError:
 				log.exception("Unable to set start after sign-in")
 				if not core._hasShutdownBeenTriggered:
 					gui.message.MessageDialog(
@@ -1098,7 +1100,7 @@ class GeneralSettingsPanel(SettingsPanel):
 		if self.startOnLogonScreenCheckBox.IsEnabled() and self._hasStartOnLogonScreenChanged:
 			try:
 				config.setStartOnLogonScreen(self.startOnLogonScreenCheckBox.GetValue())
-			except (OSError, RuntimeError, TypeError):
+			except OSError, RuntimeError, TypeError:
 				log.exception("Unable to set start during sign-in")
 				if not core._hasShutdownBeenTriggered:
 					gui.message.MessageDialog(
@@ -1821,6 +1823,8 @@ class VoiceSettingsPanel(AutoSettingsMixin, SettingsPanel):
 
 		self._appendSymbolDictionariesList(settingsSizerHelper)
 
+		self._appendRepeatedSymbolsThreshold(settingsSizerHelper)
+
 		self._appendDelayedCharacterDescriptions(settingsSizerHelper)
 
 		self._appendSpeechDictionariesList(settingsSizerHelper)
@@ -1962,6 +1966,21 @@ class VoiceSettingsPanel(AutoSettingsMixin, SettingsPanel):
 			config.conf["speech"]["delayedCharacterDescriptions"],
 		)
 
+	def _appendRepeatedSymbolsThreshold(self, settingsSizerHelper: guiHelper.BoxSizerHelper) -> None:
+		validation = config.conf.getConfigValidation(("speech", "symbolRepeatAnnounceThreshold"))
+		# Translators: This is the label for a spin box in the speech settings panel.
+		# Runs of the same symbol at least this long are spoken as a count, such as "4 star".
+		# 0 turns counting off.
+		repeatedSymbolsLabelText = _("Count repeated symbols from (0 = off)")
+		self.repeatedSymbolsThresholdEdit = settingsSizerHelper.addLabeledControl(
+			repeatedSymbolsLabelText,
+			nvdaControls.SelectOnFocusSpinCtrl,
+			min=int(validation.kwargs["min"]),
+			max=int(validation.kwargs["max"]),
+			initial=config.conf["speech"]["symbolRepeatAnnounceThreshold"],
+		)
+		self.bindHelpEvent("RepeatedSymbolCount", self.repeatedSymbolsThresholdEdit)
+
 	def onAutoLanguageSwitchingChange(self, evt: wx.CommandEvent):
 		"""Take action when the autoLanguageSwitching checkbox is pressed."""
 		self.reportNotSupportedLanguageCombo.Enable(self.autoLanguageSwitchingCheckbox.IsChecked())
@@ -1981,6 +2000,7 @@ class VoiceSettingsPanel(AutoSettingsMixin, SettingsPanel):
 		config.conf["speech"]["trustVoiceLanguage"] = self.trustVoiceLanguageCheckbox.IsChecked()
 		self.unicodeNormalizationCombo.saveCurrentValueToConf()
 		self.sayAllReadingUnitCombo.saveCurrentValueToConf()
+		config.conf["speech"]["symbolRepeatAnnounceThreshold"] = self.repeatedSymbolsThresholdEdit.Value
 		config.conf["speech"]["reportNormalizedForCharacterNavigation"] = (
 			self.reportNormalizedForCharacterNavigationCheckBox.IsChecked()
 		)
@@ -2047,6 +2067,15 @@ class VoiceSettingsPanel(AutoSettingsMixin, SettingsPanel):
 		)
 
 	def isValid(self) -> bool:
+		if self.repeatedSymbolsThresholdEdit.Value == 1:
+			self._validationErrorMessageBox(
+				# Translators: Message shown when the repeated symbols count is set to 1.
+				message=_("Count repeated symbols from must be 0 (off), or 2 or more."),
+				# Translators: Same as the label for the repeated symbols spin box, without the final colon.
+				option=_("Count repeated symbols from (0 = off)"),
+				category=self.Parent.title,
+			)
+			return False
 		enabledSpeechModes = self.speechModesList.CheckedItems
 		if len(enabledSpeechModes) < 2:
 			log.debugWarning("Too few speech modes enabled.")
@@ -2823,7 +2852,7 @@ class MathSettingsPanel(SettingsPanel):
 		"""
 		try:
 			return list(enumClass).index(enumClass(configValue))
-		except (ValueError, KeyError):
+		except ValueError, KeyError:
 			# If the config value is not found, default to the first option
 			return 0
 
@@ -2840,7 +2869,7 @@ class MathSettingsPanel(SettingsPanel):
 		"""
 		try:
 			return list(enumClass)[selectionIndex].value
-		except (IndexError, AttributeError):
+		except IndexError, AttributeError:
 			# If the selection is invalid, return the first option's value
 			return list(enumClass)[0].value  # noqa: RUF015
 
@@ -3592,6 +3621,21 @@ class DocumentFormattingPanel(SettingsPanel):
 		self.clickableCheckBox = elementsGroup.addItem(wx.CheckBox(elementsGroupBox, label=_("&Clickable")))
 		self.clickableCheckBox.Value = config.conf["documentFormatting"]["reportClickable"]
 
+		dpubRolesChoices = [i.displayString for i in DpubRolesLevel]
+		self.dpubRolesLevelCombo = sHelper.addLabeledControl(
+			# Translators: This is the label for a combobox controlling the reporting of dpub roles in the document formatting settings panel.
+			# Possible choices are None, Some, Most, or All.
+			_("Dpub roles reporting:"),
+			wx.Choice,
+			choices=dpubRolesChoices,
+		)
+		self.bindHelpEvent(
+			"DocumentFormattingDpubRolesLevel",
+			self.dpubRolesLevelCombo,
+		)
+		reportDpubRoles = config.conf["documentFormatting"]["reportDpubRoles"]
+		self.dpubRolesLevelCombo.SetSelection(reportDpubRoles)
+
 		# Translators: This is the label for a checkbox in the
 		# document formatting settings panel.
 		detectFormatAfterCursorText = _("Report formatting chan&ges after the cursor (can cause a lag)")
@@ -3665,6 +3709,7 @@ class DocumentFormattingPanel(SettingsPanel):
 		config.conf["documentFormatting"]["reportFrames"] = self.framesCheckBox.Value
 		config.conf["documentFormatting"]["reportFigures"] = self.figuresCheckBox.Value
 		config.conf["documentFormatting"]["reportClickable"] = self.clickableCheckBox.Value
+		config.conf["documentFormatting"]["reportDpubRoles"] = self.dpubRolesLevelCombo.GetSelection()
 
 
 class DocumentNavigationPanel(SettingsPanel):
@@ -5309,7 +5354,7 @@ class BrailleDisplaySelectionDialog(SettingsDialog):
 				selectedPort = config.conf["braille"][displayName].get("port")
 				portNames = [p[0] for p in self.possiblePorts]
 				selection = portNames.index(selectedPort)
-			except (KeyError, ValueError):
+			except KeyError, ValueError:
 				# Display name not in config or port not valid
 				selection = 0
 			self.portsList.SetSelection(selection)

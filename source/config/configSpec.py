@@ -42,6 +42,7 @@ schemaVersion = integer(min=0, default={latestSchemaVersion})
 	symbolDictionaries = string_list(default=list("cldr"))
 	speechDictionaries = string_list(default=list("default", "voice"))
 	beepSpeechModePitch = integer(default=10000,min=50,max=11025)
+	symbolRepeatAnnounceThreshold = integer(default=4, min=0, max=100)
 	autoLanguageSwitching = boolean(default=true)
 	autoDialectSwitching = boolean(default=false)
 	reportLanguage = boolean(default=false)
@@ -287,6 +288,8 @@ schemaVersion = integer(min=0, default={latestSchemaVersion})
 	reportFrames = boolean(default=true)
 	reportFigures = boolean(default=true)
 	reportClickable = boolean(default=true)
+		# 0: None, 1: Some, 2: Most, 3: All
+	reportDpubRoles = integer(default=1,min=0,max=3)
 
 [documentNavigation]
 	# Hidden option to eagerly initialize Chinese word segmentation even when the current languages do not use it.
